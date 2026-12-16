@@ -1,5 +1,8 @@
 # 内存优化
 
+免安装绿色版，最新版直接下载运行：
+[![](https://img.shields.io/badge/-Download-blue?style=flat-square)](https://github.com/Kongsebaitang/memory-optimizer/releases/tag/v2.0.0)
+
 一个**免安装**的 Windows 内存优化小工具：单文件，双击即用，不写注册表、不留后台服务、不加载驱动。
 
 <p align="center">
@@ -46,6 +49,8 @@ A portable Windows memory optimizer built on `NtSetSystemInformation`. Single-fi
 第二次释放量明显变小是正常现象——待命列表在上一次已经被清空，短时间内没有新的可回收内容。
 
 ## 使用
+
+最简用法：[点击这里下载](https://github.com/Kongsebaitang/memory-optimizer/releases/download/v2.0.0/MemoryOptimizer.exe) 后双击即可运行。
 
 1. 下载 `MemoryOptimizer.exe`（或在本地用 `build.bat` 自行编译）
 2. 双击运行 → 点击主按钮开始优化
