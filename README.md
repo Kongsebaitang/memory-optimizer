@@ -2,7 +2,9 @@
 
 一个**免安装**的 Windows 内存优化小工具：单文件 WinForm，双击即用，不写注册表、不留后台服务、不加载驱动，全部操作都由 `ntdll` 的系统内存管理接口完成，共 7 项。
 
-![screenshot](screenshot.png)
+<p align="center">
+  <img src="icon.png" width="140" alt="Memory Optimizer">
+</p>
 
 A portable Windows memory optimizer built on `NtSetSystemInformation`. Single-file WinForm app, no installer, no service, no driver.
 
@@ -100,6 +102,7 @@ build.bat
 | `MemOptimizer.cs` | 全部源码（单文件，含 UI 与内存引擎） |
 | `app.manifest` | `asInvoker` + DPI 感知 + 长路径感知 |
 | `icon.ico` | 程序图标（多尺寸，16~256） |
+| `icon.png` | 程序图标位图（1024×1024，README 展示用） |
 | `build.bat` | 一键编译脚本 |
 | `screenshot.png` | 界面截图 |
 
