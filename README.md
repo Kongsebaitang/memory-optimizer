@@ -1,6 +1,6 @@
-# 内存优化 · Memory Optimizer
+# 内存优化
 
-一个**免安装**的 Windows 内存优化小工具：单文件 WinForm，双击即用，不写注册表、不留后台服务、不加载驱动，全部操作都由 `ntdll` 的系统内存管理接口完成，共 7 项。
+一个**免安装**的 Windows 内存优化小工具：单文件，双击即用，不写注册表、不留后台服务、不加载驱动。
 
 <p align="center">
   <img src="icon.png" width="140" alt="Memory Optimizer">
