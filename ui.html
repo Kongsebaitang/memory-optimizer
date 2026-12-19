@@ -1,0 +1,811 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#f4f1ea">
+<title>内存优化</title>
+<style>
+  /* ============================================================
+     内存优化 · 朱砂账本（亮色）
+     米纸画布 / 朱砂红主色 / 账本金点缀 / 等宽数字
+     ============================================================ */
+  :root{
+    color-scheme:light;
+    --bg:#f4f1ea;
+    --card:#ffffff;
+    --ink:#1d222b;
+    --text-2:#3d4452;
+    --sub:#6b7280;
+    --faint:#98a0ae;
+    --line:rgba(29,34,43,.08);
+    --line-2:rgba(29,34,43,.14);
+    --red:#e5484d;
+    --red-deep:#c8323c;
+    --red-2:#f0654f;
+    --green:#10884f;
+    --gold:#c49430;
+    --gold-deep:#96700f;
+    --gold-soft:#8a6410;
+    --mono:"IBM Plex Mono","SF Mono","JetBrains Mono","Cascadia Code",ui-monospace,Menlo,Consolas,monospace;
+    --serif:"Noto Serif SC","Songti SC","STSong","Noto Serif CJK SC","SimSun",serif;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    background:
+      radial-gradient(1100px 540px at 50% -180px, rgba(229,72,77,.09), transparent 70%),
+      radial-gradient(880px 460px at 88% -150px, rgba(196,148,48,.1), transparent 65%),
+      var(--bg);
+    color:var(--ink);
+    padding:26px 14px 72px;
+    -webkit-font-smoothing:antialiased;
+  }
+  /* 账本网格 */
+  body::before{
+    content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+    background-image:
+      linear-gradient(rgba(29,34,43,.05) 1px,transparent 1px),
+      linear-gradient(90deg,rgba(29,34,43,.05) 1px,transparent 1px);
+    background-size:48px 48px;
+    -webkit-mask-image:radial-gradient(1100px 640px at 50% -80px,#000 0%,transparent 78%);
+            mask-image:radial-gradient(1100px 640px at 50% -80px,#000 0%,transparent 78%);
+  }
+  /* 细颗粒纸感 */
+  body::after{
+    content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.4;
+    background-image:url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.05'/%3E%3C/svg%3E");
+  }
+  ::selection{background:rgba(229,72,77,.2)}
+  ::-webkit-scrollbar{width:10px;height:10px}
+  ::-webkit-scrollbar-thumb{background:#cdd2dc;border-radius:99px;border:3px solid var(--bg)}
+  ::-webkit-scrollbar-track{background:transparent}
+  button{font-family:inherit}
+  button:focus-visible,input:focus-visible{
+    outline:2px solid rgba(150,112,15,.55);outline-offset:2px;
+  }
+
+  @keyframes rise{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+  @keyframes flash{
+    0%{transform:none;filter:none}
+    30%{transform:scale(1.015);filter:brightness(1.12) drop-shadow(0 0 14px rgba(200,50,60,.45))}
+    100%{transform:none;filter:none}
+  }
+  @keyframes pulse{
+    0%,100%{opacity:1}
+    50%{opacity:.35}
+  }
+  @keyframes sweep{from{transform:translateX(-100%)}to{transform:translateX(320%)}}
+
+  .wrap{max-width:680px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+  .wrap>*{animation:rise .55s cubic-bezier(.2,.7,.3,1) backwards}
+  .wrap>*:nth-child(1){animation-delay:.02s}
+  .wrap>*:nth-child(2){animation-delay:.07s}
+  .wrap>*:nth-child(3){animation-delay:.12s}
+  .wrap>*:nth-child(4){animation-delay:.17s}
+  .wrap>*:nth-child(5){animation-delay:.22s}
+  .wrap>*:nth-child(6){animation-delay:.27s}
+  .wrap>*:nth-child(7){animation-delay:.32s}
+  .wrap>*:nth-child(8){animation-delay:.37s}
+  .wrap>*:nth-child(9){animation-delay:.42s}
+
+  /* ---------- 头部 ---------- */
+  header{padding:2px 4px 4px}
+  .head-row{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
+  .overline{
+    font-family:var(--mono);font-size:9.5px;font-weight:600;
+    letter-spacing:.42em;color:var(--gold-deep);margin:0 0 8px;
+  }
+  header h1{
+    font-family:var(--serif);font-size:27px;font-weight:900;
+    margin:0;line-height:1.15;letter-spacing:.01em;
+  }
+  header p{font-size:12.5px;color:var(--sub);margin:9px 0 0;line-height:1.65}
+  .seal{
+    flex:0 0 auto;position:relative;width:42px;height:42px;border-radius:9px;
+    background:linear-gradient(145deg,#b3273a,#d92c3c 55%,#e8543f);
+    color:#fff;font-family:var(--serif);font-weight:900;font-size:21px;
+    display:flex;align-items:center;justify-content:center;
+    transform:rotate(-4deg);transition:transform .3s ease;
+    box-shadow:0 8px 18px -6px rgba(217,44,60,.5);
+  }
+  .seal::after{content:"";position:absolute;inset:3px;border:1px solid rgba(255,255,255,.42);border-radius:6px}
+  .seal:hover{transform:rotate(-1deg) scale(1.04)}
+
+  /* ---------- 状态条（mono 元信息） ---------- */
+  .meta{
+    display:flex;flex-wrap:wrap;gap:6px;align-items:center;
+    font-family:var(--mono);font-size:10.5px;color:var(--sub);
+    padding:2px 4px;
+  }
+  .meta .dot{width:3px;height:3px;background:var(--faint);border-radius:50%}
+  .meta b{color:var(--gold-deep);font-weight:600}
+  .meta .live{
+    display:inline-flex;align-items:center;gap:5px;
+    color:var(--green);font-weight:600;
+  }
+  .meta .live i{
+    width:6px;height:6px;border-radius:50%;background:var(--green);
+    animation:pulse 1.6s ease infinite;
+  }
+  .meta .live.off{color:var(--red-deep)}
+  .meta .live.off i{background:var(--red-deep);animation:none}
+
+  /* ---------- 主结果卡（朱砂） ---------- */
+  .result{
+    position:relative;overflow:hidden;border-radius:20px;padding:20px 20px 18px;color:#fff;
+    background:
+      radial-gradient(260px 240px at 88% -12%, rgba(255,255,255,.22), transparent 62%),
+      radial-gradient(240px 220px at -6% 112%, rgba(60,4,16,.22), transparent 60%),
+      linear-gradient(135deg,#a81f33 0%,#d92c3c 40%,#e5484d 62%,#f0654f 100%);
+    box-shadow:0 18px 40px -18px rgba(200,50,60,.6), inset 0 1px 0 rgba(255,255,255,.25);
+  }
+  .result::before,.result::after{content:"";position:absolute;width:15px;height:15px;pointer-events:none;opacity:.65}
+  .result::before{
+    top:12px;left:12px;border-top:2px solid rgba(255,255,255,.6);
+    border-left:2px solid rgba(255,255,255,.6);border-top-left-radius:4px;
+  }
+  .result::after{
+    bottom:12px;right:12px;border-bottom:2px solid rgba(255,255,255,.6);
+    border-right:2px solid rgba(255,255,255,.6);border-bottom-right-radius:4px;
+  }
+  .r-top{display:flex;align-items:center;justify-content:space-between;position:relative;z-index:1}
+  .r-label{font-size:12px;opacity:.9;letter-spacing:.1em;font-weight:500}
+  .r-badge{
+    font-family:var(--mono);font-size:11px;padding:4px 10px;border-radius:99px;
+    background:rgba(0,0,0,.2);border:1px solid rgba(255,255,255,.35);
+    backdrop-filter:blur(4px);font-weight:600;letter-spacing:.02em;
+  }
+  .r-price{
+    position:relative;z-index:1;font-family:var(--mono);font-size:54px;font-weight:700;
+    letter-spacing:-.045em;line-height:1.05;margin:10px 0 2px;font-variant-numeric:tabular-nums;
+  }
+  .r-price .unit{font-size:26px;font-weight:600;opacity:.78;margin-left:3px;letter-spacing:0}
+  .r-sub{position:relative;z-index:1;font-size:12.5px;opacity:.95;margin-top:4px}
+  .r-sub b{font-weight:700}
+  .r-bar{
+    position:relative;z-index:1;margin-top:14px;height:7px;border-radius:99px;
+    background:rgba(0,0,0,.22);overflow:hidden;
+  }
+  .r-bar i{
+    display:block;height:100%;border-radius:99px;width:31%;
+    background:linear-gradient(90deg,rgba(255,255,255,.55),rgba(255,255,255,.92));
+    transition:width .8s cubic-bezier(.2,.7,.3,1);
+  }
+  .r-bar.tick{
+    position:absolute;inset:0;overflow:hidden;border-radius:99px;
+  }
+  .r-bar.tick::after{
+    content:"";position:absolute;top:0;bottom:0;width:26%;
+    background:linear-gradient(90deg,transparent,rgba(255,255,255,.28),transparent);
+    animation:sweep 1.8s ease-in-out infinite;
+  }
+  .r-grid{
+    position:relative;z-index:1;display:flex;margin-top:16px;padding-top:13px;
+    border-top:1px solid rgba(255,255,255,.28);
+  }
+  .r-cell{flex:1;text-align:left}
+  .r-cell + .r-cell{padding-left:14px;border-left:1px solid rgba(255,255,255,.22)}
+  .r-cell .k{font-size:10.5px;opacity:.8;margin-bottom:4px;letter-spacing:.12em}
+  .r-cell .v{font-family:var(--mono);font-size:15px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+  .flash{animation:flash .45s ease}
+
+  /* ---------- 面板 ---------- */
+  .card{
+    background:var(--card);
+    border:1px solid var(--line);border-radius:18px;padding:16px;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.9), 0 2px 16px rgba(20,24,40,.06);
+  }
+  .card-title{
+    font-size:11.5px;color:var(--sub);letter-spacing:.14em;font-weight:600;
+    margin:0 0 8px;display:flex;align-items:center;gap:7px;
+  }
+  .card-title::before{
+    content:"";width:5px;height:5px;background:var(--red-deep);border-radius:1.5px;
+    flex:0 0 auto;box-shadow:0 0 6px rgba(217,44,60,.45);
+  }
+  .card-title .aside{
+    margin-left:auto;font-family:var(--mono);font-size:10px;font-weight:500;
+    color:var(--faint);letter-spacing:.04em;
+  }
+
+  /* ---------- 两列布局 ---------- */
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
+  @media (max-width:560px){.grid2{grid-template-columns:1fr}}
+
+  /* ---------- 趋势图 ---------- */
+  .trend{position:relative;height:76px;margin-top:4px}
+  .trend svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+  .trend .axis{
+    position:absolute;left:0;right:0;border-top:1px dashed rgba(29,34,43,.12);
+    font-family:var(--mono);font-size:9px;color:var(--faint);
+  }
+  .trend .axis span{position:absolute;right:0;top:-13px;letter-spacing:.08em}
+  .trend .now{
+    position:absolute;top:0;right:0;transform:translateY(-100%);
+    font-family:var(--mono);font-size:10px;font-weight:700;color:var(--gold-deep);
+    padding-bottom:2px;
+  }
+
+  /* ---------- 上次优化 ---------- */
+  .be-card{
+    position:relative;overflow:hidden;
+    background:linear-gradient(150deg,#fdf8ec,#f6eed9);
+    border:1px solid rgba(196,148,48,.45);border-radius:18px;padding:15px 18px 16px;color:#3d2c0a;
+    box-shadow:0 12px 28px -18px rgba(150,112,15,.55), inset 0 1px 0 rgba(255,255,255,.8);
+  }
+  .be-card::after{
+    content:"";position:absolute;width:210px;height:210px;border-radius:50%;
+    background:radial-gradient(circle,rgba(217,164,65,.2),transparent 65%);
+    right:-90px;top:-85px;pointer-events:none;
+  }
+  .be-head{display:flex;align-items:center;justify-content:space-between;position:relative;z-index:1}
+  .be-title{font-size:11.5px;color:var(--gold-deep);letter-spacing:.14em;font-weight:700}
+  .be-badge{
+    font-family:var(--mono);font-size:10.5px;padding:3px 9px;border-radius:99px;
+    background:rgba(217,164,65,.18);border:1px solid rgba(150,112,15,.35);
+    color:var(--gold-soft);font-weight:600;
+  }
+  .be-main{position:relative;z-index:1;margin-top:5px}
+  .be-price{
+    display:block;font-family:var(--mono);font-size:32px;font-weight:700;
+    letter-spacing:-.03em;font-variant-numeric:tabular-nums;line-height:1.2;color:#33240a;
+  }
+  .be-price .unit{font-size:18px;font-weight:600;opacity:.65;margin-left:1px;letter-spacing:0}
+  .be-diff{
+    display:block;font-family:var(--mono);font-size:12px;color:rgba(61,44,10,.55);
+    font-weight:500;font-variant-numeric:tabular-nums;margin-top:1px;
+  }
+  .be-foot{
+    font-size:11.5px;color:#8f8468;margin-top:7px;line-height:1.6;
+    position:relative;z-index:1;
+  }
+  .be-foot b{color:#4a3a10;font-weight:700}
+
+  /* ---------- 优化清单 ---------- */
+  .items{display:flex;flex-direction:column;margin-top:2px}
+  .item{
+    display:flex;align-items:center;gap:11px;padding:10.5px 0;
+    border-bottom:1px solid var(--line);cursor:pointer;user-select:none;
+    transition:background .15s;border-radius:10px;
+  }
+  .item:hover{background:rgba(29,34,43,.025)}
+  .item:last-child{border-bottom:0}
+  .ck{
+    flex:0 0 auto;width:19px;height:19px;border-radius:6px;
+    border:1.5px solid var(--line-2);background:#fbfbfd;
+    display:flex;align-items:center;justify-content:center;
+    transition:all .18s ease;
+  }
+  .ck svg{width:11px;height:11px;opacity:0;transform:scale(.5);transition:all .18s ease}
+  .item.on .ck{
+    background:linear-gradient(135deg,#b3273a,#d92c3c);border-color:transparent;
+    box-shadow:0 4px 10px -3px rgba(217,44,60,.5);
+  }
+  .item.on .ck svg{opacity:1;transform:scale(1)}
+  .item-name{font-size:14px;color:var(--text-2);line-height:1.35;font-weight:500}
+  .item-name small{display:block;font-size:11px;color:var(--faint);margin-top:2px;font-family:var(--mono);letter-spacing:.01em}
+  .item-tag{
+    margin-left:auto;flex-shrink:0;font-family:var(--mono);font-size:10px;
+    padding:3px 8px;border-radius:99px;letter-spacing:.02em;
+  }
+  .tag-free{background:#eef7f1;border:1px solid rgba(16,136,79,.3);color:var(--green)}
+  .tag-admin{background:#fdf0f1;border:1px solid rgba(217,44,60,.35);color:var(--red-deep)}
+  .item.off .item-name{color:var(--faint)}
+  .item.off .ck{opacity:.55}
+
+  /* ---------- 运行日志 ---------- */
+  .log{
+    margin-top:4px;background:#f8f7f2;border:1px solid var(--line);
+    border-radius:12px;padding:10px 12px;height:148px;overflow-y:auto;
+    font-family:var(--mono);font-size:11px;line-height:1.9;color:var(--text-2);
+  }
+  .log::-webkit-scrollbar{width:8px}
+  .log::-webkit-scrollbar-thumb{background:#d5d0c0;border-radius:99px;border:2px solid #f8f7f2}
+  .log .t{color:var(--faint);margin-right:7px}
+  .log .ok{color:var(--green);font-weight:600}
+  .log .er{color:var(--red-deep);font-weight:600}
+  .log .gold{color:var(--gold-deep);font-weight:600}
+  .log .ln{animation:rise .3s ease backwards}
+
+  /* ---------- 主按钮 ---------- */
+  .cta{
+    width:100%;border:0;border-radius:16px;padding:17px 0 18px;cursor:pointer;
+    font-family:var(--serif);font-size:17px;font-weight:900;letter-spacing:.24em;color:#fff;
+    background:linear-gradient(135deg,#b3273a,#d92c3c 55%,#e8543f);
+    box-shadow:0 14px 30px -12px rgba(200,50,60,.65), inset 0 1px 0 rgba(255,255,255,.3);
+    transition:all .2s ease;position:relative;overflow:hidden;
+  }
+  .cta:hover{transform:translateY(-1px);box-shadow:0 18px 34px -12px rgba(200,50,60,.7), inset 0 1px 0 rgba(255,255,255,.3)}
+  .cta:active{transform:translateY(1px)}
+  .cta:disabled{cursor:default;transform:none;opacity:.75}
+  .cta .cnt{font-family:var(--mono);font-size:11px;font-weight:600;opacity:.85;letter-spacing:.08em;margin-left:10px}
+  .cta.running{
+    background:linear-gradient(135deg,#8a6410,#c49430);
+    box-shadow:0 14px 30px -12px rgba(150,112,15,.6), inset 0 1px 0 rgba(255,255,255,.3);
+  }
+
+  /* ---------- 提示 ---------- */
+  .tip{
+    display:flex;gap:9px;align-items:flex-start;
+    background:#fdf6e6;border:1px solid #f0ddb0;
+    border-radius:13px;padding:11px 13px;font-size:12px;color:#8a6410;line-height:1.6;
+  }
+  .tip .ico{
+    flex-shrink:0;width:16px;height:16px;border-radius:50%;margin-top:1px;
+    background:#f6e7bd;border:1px solid #e2c87e;
+    color:var(--gold-soft);font-family:var(--mono);font-size:10.5px;font-weight:700;
+    display:flex;align-items:center;justify-content:center;line-height:1;
+  }
+  .tip.blue{background:#eef3fd;border-color:#d3e0f8;color:#33549c}
+  .tip.blue .ico{background:#dde8fa;border-color:#b9cef2;color:#33549c}
+
+  footer{
+    text-align:center;font-family:var(--mono);font-size:11px;color:var(--faint);
+    line-height:1.85;padding:16px 10px 0;margin-top:6px;border-top:1px solid var(--line);
+  }
+  footer b{color:var(--sub);font-weight:600}
+
+  #toast{
+    position:fixed;left:50%;bottom:38px;transform:translate(-50%,16px);
+    background:#23293a;color:#fff;font-family:var(--mono);font-size:12.5px;
+    padding:10px 18px;border-radius:12px;border:1px solid rgba(196,148,48,.5);
+    box-shadow:0 16px 40px -12px rgba(20,24,40,.5);
+    opacity:0;pointer-events:none;transition:all .25s ease;z-index:99;
+  }
+  #toast.show{opacity:1;transform:translate(-50%,0)}
+
+  /* ---------- 顶部标题条（无边框窗口自定义标题区） ---------- */
+  .titlebar{
+    position:fixed;top:0;left:0;right:0;height:36px;z-index:90;
+    display:flex;align-items:center;gap:9px;padding:0 6px 0 14px;
+    background:linear-gradient(180deg,rgba(244,241,234,.99),rgba(244,241,234,.9));
+    border-bottom:1px solid var(--line);
+    box-shadow:0 1px 0 rgba(255,255,255,.6) inset;
+    font-family:var(--mono);font-size:10px;letter-spacing:.16em;color:var(--gold-deep);
+    user-select:none;-webkit-user-select:none;cursor:default;
+  }
+  .titlebar .tb-mark{
+    width:6px;height:6px;border-radius:50%;background:var(--red-deep);flex:0 0 auto;
+    box-shadow:0 0 6px rgba(200,50,60,.55);
+  }
+  .titlebar .tb-name{
+    font-family:var(--serif);font-size:12.5px;font-weight:900;letter-spacing:.14em;color:var(--ink);
+  }
+  .titlebar .tb-sep{width:1px;height:11px;background:var(--line-2)}
+  .titlebar .tb-sub{color:var(--faint);font-size:9px;letter-spacing:.26em}
+  .titlebar .tb-ctrl{margin-left:auto;display:flex;align-items:center;gap:2px}
+  .titlebar .tb-btn{
+    width:30px;height:24px;border:0;border-radius:7px;background:transparent;cursor:pointer;
+    color:var(--sub);font-family:var(--mono);font-size:12px;line-height:1;padding:0;
+    display:flex;align-items:center;justify-content:center;transition:background .15s ease,color .15s ease;
+  }
+  .titlebar .tb-btn:hover{background:rgba(29,34,43,.07);color:var(--ink)}
+  .titlebar .tb-btn.close:hover{background:rgba(200,50,60,.14);color:var(--red-deep)}
+  body{padding-top:56px}
+</style>
+</head>
+<body>
+<div class="titlebar" id="titlebar">
+  <span class="tb-mark"></span>
+  <span class="tb-name">内存优化</span>
+  <span class="tb-sep"></span>
+  <span class="tb-sub">MEMORY OPTIMIZER</span>
+  <span class="tb-ctrl">
+    <button class="tb-btn min" id="btnMin" title="最小化">–</button>
+    <button class="tb-btn close" id="btnClose" title="关闭">✕</button>
+  </span>
+</div>
+<div class="wrap">
+
+  <!-- 头部 -->
+  <header>
+    <div class="head-row">
+      <div>
+        <p class="overline">MEMORY OPTIMIZER · SYSTEM TOOL</p>
+        <h1>内存优化</h1>
+        <p>系统级内存清理 · 清空工作集 / 文件缓存 / 待命列表 · 七项可选，按需勾选</p>
+      </div>
+      <div class="seal">清</div>
+    </div>
+  </header>
+
+  <!-- 元信息状态条 -->
+  <div class="meta">
+    <span class="live off" id="privilege"><i></i>PRIVILEGE —</span>
+    <span class="dot"></span>
+    <span>REFRESH <b id="refreshHz">1s</b></span>
+    <span class="dot"></span>
+    <span>SCOPE <b id="scopeCount">7 / 7</b></span>
+    <span class="dot"></span>
+    <span>ENGINE <b>NtSetSystemInformation</b></span>
+  </div>
+
+  <!-- 主状态卡：内存占用 -->
+  <div class="result" id="resultCard">
+    <div class="r-top">
+      <span class="r-label">MEMORY STATUS · 内存占用</span>
+      <span class="r-badge" id="loadBadge">—%</span>
+    </div>
+    <div class="r-price" id="loadNum">—<span class="unit">%</span></div>
+    <div class="r-sub">已用 <b id="usedGb">— GB</b> · 可用 <b id="availGb">— GB</b> / 总内存 <b id="totalGb">— GB</b></div>
+    <div class="r-bar"><i id="loadBar"></i></div>
+    <div class="r-grid">
+      <div class="r-cell"><div class="k">总内存</div><div class="v" id="cellTotal">— GB</div></div>
+      <div class="r-cell"><div class="k">已用</div><div class="v" id="cellUsed">— GB</div></div>
+      <div class="r-cell"><div class="k">可用</div><div class="v" id="cellAvail">— GB</div></div>
+      <div class="r-cell"><div class="k">本次释放</div><div class="v" id="cellFreed">— MB</div></div>
+    </div>
+  </div>
+
+  <!-- 中部两列：趋势 + 上次优化 -->
+  <div class="grid2">
+    <div class="card">
+      <p class="card-title">TREND · 近 60 秒占用 <span class="aside" id="trendNow">—%</span></p>
+      <div class="trend">
+        <div class="axis" style="top:25%"><span>60%</span></div>
+        <div class="axis" style="top:75%"><span>30%</span></div>
+        <svg id="spark" preserveAspectRatio="none" viewBox="0 0 100 100">
+          <defs>
+            <linearGradient id="gFill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#c49430" stop-opacity=".28"></stop>
+              <stop offset="100%" stop-color="#c49430" stop-opacity="0"></stop>
+            </linearGradient>
+          </defs>
+          <path id="sparkFill" fill="url(#gFill)" d=""></path>
+          <path id="sparkLine" fill="none" stroke="#c49430" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" d=""></path>
+          <circle id="sparkDot" r="2.4" fill="#96700f" stroke="#fff" stroke-width="1" cx="0" cy="0"></circle>
+        </svg>
+        <div class="now" id="trendTag">—%</div>
+      </div>
+      <div style="display:flex;justify-content:space-between;font-family:var(--mono);font-size:9.5px;color:var(--faint);margin-top:6px;letter-spacing:.06em">
+        <span>-60s</span><span>-30s</span><span>NOW</span>
+      </div>
+    </div>
+
+    <div class="be-card">
+      <div class="be-head">
+        <span class="be-title">LAST RUN · 上次优化</span>
+        <span class="be-badge" id="runBadge">IDLE</span>
+      </div>
+      <div class="be-main">
+        <span class="be-price" id="freedNum">—<span class="unit">MB</span></span>
+        <span class="be-diff" id="freedDiff">尚未执行优化</span>
+      </div>
+      <div class="be-foot" id="runFoot">成功项 — / 7 · 耗时 —</div>
+    </div>
+  </div>
+
+  <!-- 优化清单 -->
+  <div class="card">
+    <p class="card-title">OPTIMIZE · 优化内容 <span class="aside" id="itemCount">已选 7 项</span></p>
+    <div class="items" id="items"></div>
+  </div>
+
+  <!-- 运行日志 -->
+  <div class="card">
+    <p class="card-title">LOG · 运行日志 <span class="aside">LIVE</span></p>
+    <div class="log" id="log"></div>
+  </div>
+
+  <!-- 主操作 -->
+  <button class="cta" id="go">开 始 内 存 优 化<span class="cnt" id="ctaCnt">SCOPE 7/7</span></button>
+
+  <!-- 权限提示 -->
+  <div class="tip blue" id="permTip">
+    <span class="ico">i</span>
+    <span>当前权限：<b>检测中…</b> 正在读取进程令牌与系统内存状态。</span>
+  </div>
+
+  <footer>
+    MemOptimizer · 内存优化<br>
+    <b>真实系统内存数据</b> · 引擎 NtSetSystemInformation
+  </footer>
+</div>
+
+<div id="toast"></div>
+
+<script>
+(function(){
+  "use strict";
+
+  /* ---------- 七项优化清单数据（flag 与 MemSwapScope 位掩码一致） ---------- */
+  var ITEMS = [
+    {name:"清空进程工作集", en:"EmptyWorkingSet",       flag:1,  free:true },
+    {name:"刷新系统文件缓存", en:"SystemFileCache",      flag:2,  free:false},
+    {name:"清空已修改页面列表", en:"FlushModifiedList",   flag:4,  free:false},
+    {name:"清空待命内存列表", en:"PurgeStandbyList",     flag:8,  free:false},
+    {name:"清空低优先级待命列表", en:"PurgeLowPriority",   flag:16, free:false},
+    {name:"注册表内存重整", en:"RegistryReconcile",     flag:32, free:false},
+    {name:"合并物理内存块", en:"CombineMemory",        flag:64, free:false}
+  ];
+
+  var CHECK_SVG = '<svg viewBox="0 0 12 12" fill="none"><path d="M2 6.2L4.8 9 10 3.4" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+  var state = { totalMB: 0, usedMB: 0, availMB: 0, pct: 0, admin: false, running: false };
+  var hist = [];
+  ITEMS.forEach(function(it){ it.on = true; });
+
+  var $ = function(id){ return document.getElementById(id); };
+  var bridge = (window.chrome && window.chrome.webview) ? window.chrome.webview : null;
+  function send(m){ if (bridge) { try { bridge.postMessage(m); } catch(e){} } }
+
+  function esc(s){
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  /* ---------- 渲染清单 ---------- */
+  var itemsEl = $("items");
+  ITEMS.forEach(function(it){
+    var el = document.createElement("div");
+    el.className = "item on";
+    el.innerHTML =
+      '<span class="ck">' + CHECK_SVG + '</span>' +
+      '<span class="item-name">' + it.name + '<small>' + it.en + '</small></span>' +
+      '<span class="item-tag ' + (it.free ? "tag-free" : "tag-admin") + '">' + (it.free ? "免授权" : "需管理员") + '</span>';
+    el.addEventListener("click", function(){
+      if (state.running) return;
+      it.on = !it.on;
+      el.classList.toggle("on", it.on);
+      syncScope();
+      toast(it.on ? "已加入：" + it.name : "已移除：" + it.name);
+    });
+    itemsEl.appendChild(el);
+  });
+
+  function scopeList(){ return ITEMS.filter(function(it){ return it.on; }); }
+  function scopeMask(){
+    var m = 0;
+    scopeList().forEach(function(it){ m = m | it.flag; });
+    return m;
+  }
+
+  function syncScope(){
+    var n = scopeList().length;
+    $("scopeCount").textContent = n + " / 7";
+    $("itemCount").textContent = "已选 " + n + " 项";
+    var cnt = $("ctaCnt");
+    if (cnt) cnt.textContent = "SCOPE " + n + "/7";
+    $("go").disabled = (n === 0);
+  }
+
+  /* ---------- 日志 ---------- */
+  var logEl = $("log");
+  function two(n){ return (n < 10 ? "0" : "") + n; }
+  function nowStr(){
+    var d = new Date();
+    return two(d.getHours()) + ":" + two(d.getMinutes()) + ":" + two(d.getSeconds());
+  }
+  function log(html){
+    var ln = document.createElement("div");
+    ln.className = "ln";
+    ln.innerHTML = '<span class="t">' + nowStr() + '</span>' + html;
+    logEl.appendChild(ln);
+    while (logEl.children.length > 200) logEl.removeChild(logEl.firstChild);
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  function toast(msg){
+    var el = $("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(el._t);
+    el._t = setTimeout(function(){ el.classList.remove("show"); }, 1800);
+  }
+
+  /* ---------- 内存渲染 ---------- */
+  function renderMem(){
+    var pct = state.pct;
+    var totalGb = state.totalMB / 1024;
+    var usedGb = state.usedMB / 1024;
+    var availGb = state.availMB / 1024;
+    $("loadNum").innerHTML = Math.round(pct) + '<span class="unit">%</span>';
+    $("loadBadge").textContent = Math.round(pct) + "%";
+    $("loadBadge").style.background = "rgba(0,0,0,.2)";
+    $("usedGb").textContent = usedGb.toFixed(1) + " GB";
+    $("availGb").textContent = availGb.toFixed(1) + " GB";
+    $("totalGb").textContent = totalGb.toFixed(1) + " GB";
+    $("cellTotal").textContent = totalGb.toFixed(1) + " GB";
+    $("cellUsed").textContent = usedGb.toFixed(1) + " GB";
+    $("cellAvail").textContent = availGb.toFixed(1) + " GB";
+    $("loadBar").style.width = Math.max(1, Math.min(100, pct)) + "%";
+    $("trendNow").textContent = Math.round(pct) + "%";
+    $("trendTag").textContent = Math.round(pct) + "%";
+  }
+
+  function drawSpark(){
+    if (!hist.length) return;
+    var W = 100, H = 100, n = hist.length;
+    var pts = hist.map(function(v, i){
+      var x = (n === 1) ? W : i / (n - 1) * W;
+      var c = Math.max(0, Math.min(100, v));
+      return [x, H - c / 100 * H];
+    });
+    var d = pts.map(function(p, i){
+      return (i === 0 ? "M" : "L") + p[0].toFixed(2) + " " + p[1].toFixed(2);
+    }).join(" ");
+    $("sparkLine").setAttribute("d", d);
+    $("sparkFill").setAttribute("d", d + " L100 100 L0 100 Z");
+    var last = pts[pts.length - 1];
+    $("sparkDot").setAttribute("cx", last[0]);
+    $("sparkDot").setAttribute("cy", last[1]);
+  }
+
+  function pushHist(pct){
+    hist.push(pct);
+    while (hist.length > 60) hist.shift();
+  }
+
+  /* ---------- 权限 ---------- */
+  function renderPrivilege(){
+    var el = $("privilege");
+    if (state.admin){
+      el.className = "live";
+      el.innerHTML = "<i></i>PRIVILEGE ADMIN";
+    } else {
+      el.className = "live off";
+      el.innerHTML = "<i></i>PRIVILEGE USER";
+    }
+    var tip = $("permTip");
+    if (!tip) return;
+    if (state.admin){
+      tip.className = "tip blue";
+      tip.innerHTML = '<span class="ico">i</span><span>当前权限：<b>管理员</b> · 7 项优化全部可用。部分项（待命列表 / 文件缓存 / 内存整合）需要 SeProfileSingleProcess 与 SeIncreaseQuota 特权。</span>';
+    } else {
+      tip.className = "tip";
+      tip.innerHTML = '<span class="ico">!</span><span>当前权限：<b>普通用户</b> · 仅「清空进程工作集」可直接执行，其余 6 项需要管理员权限，执行时会自动跳过。</span>';
+    }
+  }
+
+  function askAdmin(scope){
+    var tip = $("permTip");
+    tip.className = "tip";
+    tip.innerHTML = '<span class="ico">!</span><span>所选项目需要管理员权限。<b id="elevBtn" style="cursor:pointer;text-decoration:underline">以管理员身份重启并执行</b> · <b id="elevSkip" style="cursor:pointer;text-decoration:underline">仅执行免授权项</b></span>';
+    $("elevBtn").onclick = function(){ send("adminRestart|" + scope); };
+    $("elevSkip").onclick = function(){
+      var s = scope & 1;
+      if (!s){ toast("没有可执行的免授权项目"); return; }
+      startRun(s);
+    };
+    tip.scrollIntoView({block:"nearest"});
+  }
+
+  /* ---------- 执行 ---------- */
+  var goBtn = $("go");
+  function startRun(scope){
+    if (state.running) return;
+    state.running = true;
+    goBtn.disabled = true;
+    goBtn.classList.add("running");
+    goBtn.innerHTML = '优 化 执 行 中 <span class="cnt" id="ctaCnt">…</span>';
+    $("runBadge").textContent = "RUNNING";
+    send("optimize|" + scope);
+  }
+
+  goBtn.addEventListener("click", function(){
+    if (state.running) return;
+    var scope = scopeMask();
+    if (!scope) return;
+    if (!state.admin && (scope & 126) !== 0){ askAdmin(scope); return; }
+    startRun(scope);
+  });
+
+  function fmtSize(mb){
+    if (mb >= 1024) return (mb / 1024).toFixed(1) + " GB";
+    return Math.round(mb) + " MB";
+  }
+
+  function finishRun(freed, beforeAvail, afterAvail, doneCount, count, secs){
+    $("cellFreed").textContent = fmtSize(freed);
+    if (freed >= 1024){
+      $("freedNum").innerHTML = (freed / 1024).toFixed(1) + '<span class="unit">GB</span>';
+    } else {
+      $("freedNum").innerHTML = Math.round(freed) + '<span class="unit">MB</span>';
+    }
+    $("freedDiff").textContent = "可用内存 " + (beforeAvail / 1024).toFixed(1) + " → " + (afterAvail / 1024).toFixed(1) + " GB";
+    $("runBadge").textContent = "SUCCESS";
+    $("runFoot").innerHTML = "成功项 <b>" + doneCount + " / " + count + "</b> · 耗时 <b>" + secs + "s</b>";
+    log('<span class="gold">★</span> 优化完成 · 释放 <span class="gold">' + fmtSize(freed) + '</span> · 耗时 ' + secs + 's');
+
+    var card = $("resultCard");
+    card.classList.remove("flash");
+    void card.offsetWidth;
+    card.classList.add("flash");
+
+    goBtn.classList.remove("running");
+    goBtn.innerHTML = '开 始 内 存 优 化<span class="cnt" id="ctaCnt">SCOPE ' + scopeList().length + '/7</span>';
+    goBtn.disabled = (scopeList().length === 0);
+    state.running = false;
+    renderPrivilege();
+    toast("优化完成 · 释放 " + fmtSize(freed));
+  }
+
+  /* ---------- 宿主消息 ---------- */
+  function handle(raw){
+    var p = String(raw == null ? "" : raw).split("|");
+    var cmd = p[0];
+
+    if (cmd === "mem"){
+      state.totalMB = parseFloat(p[1]) || 0;
+      state.usedMB  = parseFloat(p[2]) || 0;
+      state.availMB = parseFloat(p[3]) || 0;
+      state.pct     = parseFloat(p[4]) || 0;
+      pushHist(state.pct);
+      renderMem();
+      drawSpark();
+      return;
+    }
+
+    if (cmd === "log"){
+      var lv = p[1];
+      var txt = p.slice(2).join("|");
+      var mark = lv === "ok" ? '<span class="ok">✓</span> '
+               : lv === "er" ? '<span class="er">✗</span> '
+               : '<span class="gold">›</span> ';
+      log(mark + esc(txt));
+      return;
+    }
+
+    if (cmd === "step"){
+      var en = p[1], nm = p[2], okv = p[3], detail = p.slice(4).join("|");
+      var m2 = okv === "1" ? '<span class="ok">✓</span> '
+             : okv === "2" ? '<span class="t">–</span> '
+             : '<span class="er">✗</span> ';
+      log(m2 + esc(en) + ' <span class="t">' + esc(nm) + '</span>' + (detail ? ' · ' + esc(detail) : ''));
+      return;
+    }
+
+    if (cmd === "done"){
+      finishRun(parseFloat(p[1]) || 0, parseFloat(p[2]) || 0, parseFloat(p[3]) || 0,
+        parseInt(p[4], 10) || 0, parseInt(p[5], 10) || 0, p[6] || "0.0");
+      return;
+    }
+
+    if (cmd === "privilege"){
+      state.admin = (p[1] === "1");
+      renderPrivilege();
+      return;
+    }
+  }
+
+  /* ---------- 刷新间隔切换（1s / 3s / 5s，通知后端） ---------- */
+  var rates = [1, 3, 5], ri = 0;
+  var refreshWrap = $("refreshHz").parentElement;
+  refreshWrap.style.cursor = "pointer";
+  refreshWrap.title = "点击切换刷新间隔";
+  refreshWrap.addEventListener("click", function(){
+    ri = (ri + 1) % rates.length;
+    $("refreshHz").textContent = rates[ri] + "s";
+    send("refresh|" + rates[ri]);
+    toast("刷新间隔 → " + rates[ri] + "s");
+  });
+
+  /* ---------- 顶部标题条：拖动 / 最小化 / 关闭（走宿主消息） ---------- */
+  var tb = $("titlebar");
+  tb.addEventListener("mousedown", function(e){
+    if (e.button !== 0) return;
+    var t = e.target;
+    if (t && t.className && String(t.className).indexOf("tb-btn") >= 0) return;
+    send("drag");
+  });
+  $("btnMin").addEventListener("click", function(e){ e.stopPropagation(); send("minimize"); });
+  $("btnClose").addEventListener("click", function(e){ e.stopPropagation(); send("close"); });
+
+  /* ---------- 初始化 ---------- */
+  syncScope();
+  renderPrivilege();
+  if (bridge){
+    bridge.addEventListener("message", function(e){
+      try { handle(e.data); } catch(err){}
+    });
+    send("ready");
+  } else {
+    log('<span class="er">✗</span> 未检测到本地宿主桥接，界面处于静默状态');
+  }
+})();
+
+</script>
+
+
+</body></html>
